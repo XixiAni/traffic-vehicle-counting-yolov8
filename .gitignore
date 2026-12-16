@@ -1,0 +1,41 @@
+# 密钥配置文件（预留规范，当前项目暂未使用）
+.env
+.env_dev
+.env_prod
+!.env.example
+
+# Python缓存
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 系统临时文件
+.DS_Store
+Thumbs.db
+
+# 日志与本地记录
+logs/
+git上传记录/
+运行输出记录/
+
+# 运行输出产物
+output/
+
+# 测试运行产物
+.coverage
+.pytest_cache/
+
+# 模型权重文件（避免大文件提交）
+*.pt
+*.pth
+*.onnx
+
+# 测试视频文件
+*.mp4
+*.avi
+*.mov
+
+# 其他本地私有内容
+docs/进度条.md
+笔记/
