@@ -1,0 +1,29 @@
+# 车辆检测参数（初始预设值，后续通过消融实验标定最优值）
+detect:
+  model_path: "yolov8n.pt"       # YOLOv8预训练模型路径，默认nano轻量化版本
+  conf_thresh: 0.25              # 置信度阈值：低于该值的检测框直接过滤
+  iou_thresh: 0.45               # 非极大抑制阈值：去除重叠冗余框
+  # 检测类别限定（COCO官方类别ID：2=轿车 5=公交车 7=货车），严格聚焦核心机动车
+  vehicle_classes: [2, 5, 7]
+  class_names:
+    2: "轿车"
+    5: "公交车"
+    7: "货车"
+
+# 多目标跟踪参数（初始预设值，后续通过遮挡场景实验标定）
+track:
+  max_age: 30                   # 轨迹最大丢失帧数，抗遮挡核心参数
+  n_init: 3                     # 轨迹确认帧数：新目标需连续检测N帧才确认为有效轨迹
+  max_iou_distance: 0.7         # 轨迹与检测框匹配的最大IoU阈值
+
+# 车流计数参数（初始预设值，后续通过测试集调优）
+counter:
+  line_pos_ratio: 0.6           # 虚拟线位置（占画面高度的比例，0.5即中线）
+  confirm_frames: 3             # 越线确认帧数：连续N帧跨线才判定有效，防抖
+
+# GUI全局参数
+gui:
+  window_width: 1080            # 主窗口宽度
+  window_height: 720            # 主窗口高度
+  display_width: 800            # 视频显示区域宽度
+  display_height: 500           # 视频显示区域高度
