@@ -3,7 +3,6 @@ from tkinter import ttk, filedialog, messagebox
 import cv2
 import threading
 import numpy as np
-
 from utils.config_loader import app_config
 from core.detector import VehicleDetector
 from core.tracker import VehicleTracker
@@ -87,7 +86,15 @@ class TrafficSystemApp(tk.Tk):
         """构建数据导出页面。"""
         tab = ttk.Frame(self.notebook)
         self.notebook.add(tab, text="  数据导出  ")
-        ttk.Label(tab, text="后续实现CSV计数数据导出功能", foreground="gray").pack(pady=50)
+        
+        info_frame = ttk.LabelFrame(tab, text="本次统计结果")
+        info_frame.pack(fill=tk.X, padx=15, pady=10)
+        self.export_result_label = ttk.Label(info_frame, text="请先完成视频检测，再导出结果")
+        self.export_result_label.pack(padx=10, pady=10)
+
+        btn_frame = ttk.Frame(tab)
+        btn_frame.pack(fill=tk.X, padx=15, pady=10)
+        ttk.Button(btn_frame, text="导出计数结果为CSV", command=self.export_csv).pack(side=tk.LEFT, padx=5)
 
     def choose_video(self):
         """打开文件选择对话框，选取待检测的视频文件。"""
@@ -107,10 +114,12 @@ class TrafficSystemApp(tk.Tk):
         if not hasattr(self, 'video_path') or not self.video_path:
             messagebox.showwarning("提示", "请先选择视频文件")
             return
+
         try:
             self.detector = VehicleDetector(self.model_path.get(), self.conf_thresh.get())
             self.tracker = VehicleTracker()
             self.counter = TrafficCounter(self.line_pos_ratio.get())
+            self.counter.set_video_name(self.video_path)  # 记录视频名称
         except Exception as e:
             messagebox.showerror("初始化失败", str(e))
             return
@@ -125,6 +134,26 @@ class TrafficSystemApp(tk.Tk):
 
         按顺序执行检测、跟踪、计数、可视化绘制，最终渲染到主界面。
         """
+        def _iou(box_a, box_b):
+            """
+            计算两个矩形框的交并比（IOU），用于轨迹与检测框的类别匹配。
+
+            Args:
+                box_a: 框A坐标 [x1, y1, x2, y2]
+                box_b: 框B坐标 [x1, y1, x2, y2]
+
+            Returns:
+                float: 交并比值，取值范围0~1
+            """
+            x1 = max(box_a[0], box_b[0])
+            y1 = max(box_a[1], box_b[1])
+            x2 = min(box_a[2], box_b[2])
+            y2 = min(box_a[3], box_b[3])
+            inter = max(0, x2 - x1) * max(0, y2 - y1)
+            area_a = (box_a[2] - box_a[0]) * (box_a[3] - box_a[1])
+            area_b = (box_b[2] - box_b[0]) * (box_b[3] - box_b[1])
+            return inter / (area_a + area_b - inter + 1e-6)
+
         try:
             self.cap = cv2.VideoCapture(self.video_path)
             frame_h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -134,15 +163,38 @@ class TrafficSystemApp(tk.Tk):
                 ok, frame = self.cap.read()
                 if not ok:
                     break
+
                 # 1. 车辆检测
                 xyxy, confs, clss = self.detector.detect(frame)
+
                 # 2. 目标跟踪
                 tracks = self.tracker.update(xyxy, confs, frame)
-                # 3. 车流计数
-                id_cls_map = {track[0]: clss[i] for i, track in enumerate(tracks) if i < len(clss)}
+
+                # 3. 构建轨迹-类别映射：IOU匹配替代索引对应，解决DeepSORT轨迹顺序错位问题
+                id_cls_map = {}
+                det_boxes = xyxy.tolist()
+                for track in tracks:
+                    tid, x1, y1, x2, y2, state = track
+                    if state != "confirmed":
+                        continue
+
+                    # 遍历所有检测框，找IOU最大的对应项
+                    max_iou_val = 0
+                    best_cls = 2
+                    for i, det_box in enumerate(det_boxes):
+                        iou_val = _iou([x1, y1, x2, y2], det_box)
+                        if iou_val > max_iou_val:
+                            max_iou_val = iou_val
+                            best_cls = clss[i]
+
+                    # 最低IOU阈值兜底，避免误匹配
+                    if max_iou_val > 0.3:
+                        id_cls_map[tid] = best_cls
+
+                # 4. 车流计数
                 self.counter.update(tracks, id_cls_map)
 
-                # 4. 可视化绘制
+                # 5. 可视化绘制
                 cv2.line(frame, (0, self.counter.line_y), (frame.shape[1], self.counter.line_y), (0, 0, 255), 2)
                 for track in tracks:
                     tid, x1, y1, x2, y2, _ = track
@@ -150,10 +202,11 @@ class TrafficSystemApp(tk.Tk):
                     cv2.putText(frame, f"ID:{tid}", (int(x1), int(y1) - 5),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
 
-                # 5. 渲染到GUI
+                # 6. 渲染到GUI
                 self.after(0, lambda: update_canvas(self.frame_label, frame,
                                                     app_config.gui_display_width,
                                                     app_config.gui_display_height))
+
                 # 更新计数显示
                 count_res = self.counter.get_count_result()
                 total = sum(count_res.values())
@@ -180,6 +233,26 @@ class TrafficSystemApp(tk.Tk):
         if self.cap:
             self.cap.release()
         super().destroy()
+
+    def export_csv(self):
+        """导出计数结果到CSV文件。"""
+        if self.counter is None:
+            messagebox.showwarning("提示", "请先运行检测后再导出结果")
+            return
+
+        save_path = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV文件", "*.csv"), ("所有文件", "*.*")],
+            initialfile="车流统计结果.csv"
+        )
+        if not save_path:
+            return
+
+        try:
+            self.counter.export_to_csv(save_path)
+            messagebox.showinfo("成功", f"结果已导出到：\n{save_path}")
+        except Exception as e:
+            messagebox.showerror("导出失败", str(e))
 
 
 if __name__ == "__main__":
