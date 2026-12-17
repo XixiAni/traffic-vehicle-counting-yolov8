@@ -15,6 +15,10 @@ track:
   max_age: 30                   # 轨迹最大丢失帧数，抗遮挡核心参数
   n_init: 3                     # 轨迹确认帧数：新目标需连续检测N帧才确认为有效轨迹
   max_iou_distance: 0.7         # 轨迹与检测框匹配的最大IoU阈值
+  max_cosine_distance: 0.3      # 外观特征余弦距离阈值，越小外观匹配越严格
+  nn_budget: 100                # 特征库样本容量上限，平衡精度与内存开销
+  embedder: "mobilenet"         # 外观特征提取器，mobilenet为轻量化选型
+
 
 # 车流计数参数（初始预设值，后续通过测试集调优）
 counter:
