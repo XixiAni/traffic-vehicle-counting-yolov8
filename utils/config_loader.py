@@ -38,6 +38,9 @@ class ConfigLoader:
         self.track_max_age = track_cfg.get("max_age", 30)
         self.track_n_init = track_cfg.get("n_init", 3)
         self.track_max_iou_distance = track_cfg.get("max_iou_distance", 0.7)
+        self.track_max_cosine_distance = track_cfg.get("max_cosine_distance", 0.3)
+        self.track_nn_budget = track_cfg.get("nn_budget", 100)
+        self.track_embedder = track_cfg.get("embedder", "mobilenet")
 
         # 计数模块配置
         counter_cfg = cfg.get("counter", {})
@@ -64,6 +67,10 @@ class ConfigLoader:
         # 跟踪参数校验
         if not isinstance(self.track_max_age, int) or self.track_max_age <= 0:
             errors.append(f"track.max_age 非法，期望正整数，实际：{self.track_max_age}")
+        if not isinstance(self.track_max_cosine_distance, (int, float)) or not 0 < self.track_max_cosine_distance < 1:
+             errors.append(f"track.max_cosine_distance 非法，期望0~1之间的数字，实际：{self.track_max_cosine_distance}")
+        if not isinstance(self.track_nn_budget, int) or self.track_nn_budget <= 0:
+             errors.append(f"track.nn_budget 非法，期望正整数，实际：{self.track_nn_budget}")
 
         # 计数参数校验
         if not isinstance(self.counter_line_pos_ratio, (int, float)) or not 0 < self.counter_line_pos_ratio < 1:
