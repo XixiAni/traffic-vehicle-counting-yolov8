@@ -23,6 +23,7 @@ git上传记录/
 data/
 
 # 运行输出产物
+report/
 output/
 
 # 测试运行产物
