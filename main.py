@@ -2,6 +2,9 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import cv2
 import threading
+import time
+import os
+from datetime import datetime
 import numpy as np
 from utils.config_loader import app_config
 from core.detector import VehicleDetector
@@ -12,7 +15,7 @@ from utils.gui_utils import update_canvas
 
 class TrafficSystemApp(tk.Tk):
     """
-    交通车辆检测与计数系统主界面。
+    交通车辆检测、跟踪与计数系统主界面。
 
     采用标签页式布局，集成视频检测、参数配置、数据导出三大功能模块，  
     通过子线程处理视频帧循环，避免界面阻塞，实现检测-跟踪-计数全链路可视化。
@@ -20,7 +23,7 @@ class TrafficSystemApp(tk.Tk):
     def __init__(self):
         """初始化主窗口与全局状态。"""
         super().__init__()
-        self.title("基于YOLOv8的交通车辆检测与计数系统")
+        self.title("基于YOLOv8的交通车辆检测、跟踪与计数系统")
         self.geometry(f"{app_config.gui_window_width}x{app_config.gui_window_height}")
         self.resizable(False, False)
 
@@ -47,12 +50,16 @@ class TrafficSystemApp(tk.Tk):
         """构建视频检测主页面。"""
         tab = ttk.Frame(self.notebook)
         self.notebook.add(tab, text="  视频检测  ")
+
         # 控制栏
         ctrl_frame = ttk.Frame(tab)
         ctrl_frame.pack(fill=tk.X, padx=15, pady=10)
         ttk.Button(ctrl_frame, text="选择视频", command=self.choose_video).pack(side=tk.LEFT, padx=5)
-        ttk.Button(ctrl_frame, text="开始检测", command=self.start_detect).pack(side=tk.LEFT, padx=5)
-        ttk.Button(ctrl_frame, text="停止检测", command=self.stop_video, state=tk.DISABLED).pack(side=tk.LEFT, padx=5)
+        self.btn_start = ttk.Button(ctrl_frame, text="开始检测", command=self.start_detect)
+        self.btn_start.pack(side=tk.LEFT, padx=5)
+        self.btn_stop = ttk.Button(ctrl_frame, text="停止检测", command=self.stop_video, state=tk.DISABLED)
+        self.btn_stop.pack(side=tk.LEFT, padx=5)
+
         self.status_label = ttk.Label(ctrl_frame, text="状态：未启动", foreground="blue")
         self.status_label.pack(side=tk.LEFT, padx=20)
 
@@ -86,7 +93,7 @@ class TrafficSystemApp(tk.Tk):
         """构建数据导出页面。"""
         tab = ttk.Frame(self.notebook)
         self.notebook.add(tab, text="  数据导出  ")
-        
+
         info_frame = ttk.LabelFrame(tab, text="本次统计结果")
         info_frame.pack(fill=tk.X, padx=15, pady=10)
         self.export_result_label = ttk.Label(info_frame, text="请先完成视频检测，再导出结果")
@@ -94,7 +101,8 @@ class TrafficSystemApp(tk.Tk):
 
         btn_frame = ttk.Frame(tab)
         btn_frame.pack(fill=tk.X, padx=15, pady=10)
-        ttk.Button(btn_frame, text="导出计数结果为CSV", command=self.export_csv).pack(side=tk.LEFT, padx=5)
+        ttk.Button(btn_frame, text="手动导出计数结果为CSV", command=self.export_csv).pack(side=tk.LEFT, padx=5)
+        ttk.Button(btn_frame, text="自动保存到report", command=self.auto_export_csv).pack(side=tk.LEFT, padx=5)
 
     def choose_video(self):
         """打开文件选择对话框，选取待检测的视频文件。"""
@@ -125,6 +133,9 @@ class TrafficSystemApp(tk.Tk):
             return
 
         self.video_running = True
+        # UI状态联动：运行中禁用开始，启用停止
+        self.btn_start.config(state=tk.DISABLED)
+        self.btn_stop.config(state=tk.NORMAL)
         self.status_label.config(text="状态：检测中", foreground="green")
         threading.Thread(target=self._detect_loop, daemon=True).start()
 
@@ -132,7 +143,7 @@ class TrafficSystemApp(tk.Tk):
         """
         视频帧处理主循环，子线程运行。
 
-        按顺序执行检测、跟踪、计数、可视化绘制，最终渲染到主界面。
+        按顺序执行检测、跟踪、计数、可视化绘制，渲染到主界面，同步统计各环节耗时。
         """
         def _iou(box_a, box_b):
             """
@@ -154,6 +165,7 @@ class TrafficSystemApp(tk.Tk):
             area_b = (box_b[2] - box_b[0]) * (box_b[3] - box_b[1])
             return inter / (area_a + area_b - inter + 1e-6)
 
+        start_time = time.time()
         try:
             self.cap = cv2.VideoCapture(self.video_path)
             frame_h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -164,13 +176,18 @@ class TrafficSystemApp(tk.Tk):
                 if not ok:
                     break
 
-                # 1. 车辆检测
+                # 1. 车辆检测 + 耗时统计
+                t0 = time.time()
                 xyxy, confs, clss = self.detector.detect(frame)
+                t1 = time.time()
+                detect_time = t1 - t0
 
-                # 2. 目标跟踪
+                # 2. 目标跟踪 + 耗时统计
                 tracks = self.tracker.update(xyxy, confs, frame)
+                t2 = time.time()
+                track_time = t2 - t1
 
-                # 3. 构建轨迹-类别映射：IOU匹配替代索引对应，解决DeepSORT轨迹顺序错位问题
+                # 3. 构建轨迹-类别映射：IOU匹配替代索引对应
                 id_cls_map = {}
                 det_boxes = xyxy.tolist()
                 for track in tracks:
@@ -191,8 +208,13 @@ class TrafficSystemApp(tk.Tk):
                     if max_iou_val > 0.3:
                         id_cls_map[tid] = best_cls
 
-                # 4. 车流计数
+                # 4. 车流计数 + 耗时统计
                 self.counter.update(tracks, id_cls_map)
+                t3 = time.time()
+                counter_time = t3 - t2
+
+                # 记录单帧性能
+                self.counter.record_performance(detect_time, track_time, counter_time)
 
                 # 5. 可视化绘制
                 cv2.line(frame, (0, self.counter.line_y), (frame.shape[1], self.counter.line_y), (0, 0, 255), 2)
@@ -218,9 +240,21 @@ class TrafficSystemApp(tk.Tk):
         except Exception as e:
             self.after(0, lambda: messagebox.showerror("检测出错", str(e)))
         finally:
+            total_time = time.time() - start_time
             if self.cap:
                 self.cap.release()
+
             self.video_running = False
+            self.counter.set_total_time(total_time)
+
+            # 更新导出页性能结果
+            perf = self.counter.get_performance_info()
+            result_text = f"平均FPS：{perf['avg_fps']} | 总帧数：{perf['total_frames']} | 处理时长：{perf['total_time']}s"
+            self.after(0, lambda: self.export_result_label.config(text=result_text))
+
+            # 恢复UI按钮状态
+            self.after(0, lambda: self.btn_start.config(state=tk.NORMAL))
+            self.after(0, lambda: self.btn_stop.config(state=tk.DISABLED))
             self.after(0, lambda: self.status_label.config(text="状态：已停止", foreground="gray"))
 
     def stop_video(self):
@@ -254,6 +288,29 @@ class TrafficSystemApp(tk.Tk):
         except Exception as e:
             messagebox.showerror("导出失败", str(e))
 
+    def auto_export_csv(self):
+        """自动导出CSV到report目录，文件名自动追加时间戳与视频名，无需手动选择路径。"""
+        if self.counter is None:
+            messagebox.showwarning("提示", "请先运行检测后再导出结果")
+            return
+
+        # 1. 拼接report目录绝对路径，自动创建目录
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        report_dir = os.path.join(base_dir, "report")
+        os.makedirs(report_dir, exist_ok=True)
+
+        # 2. 生成自动文件名：时间戳_视频名_车流统计结果.csv
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        video_name = os.path.splitext(os.path.basename(self.video_path))[0]  # 去掉原视频后缀
+        filename = f"{timestamp}_{video_name}_车流统计结果.csv"
+        save_path = os.path.join(report_dir, filename)
+
+        # 3. 调用计数器执行导出
+        try:
+            self.counter.export_to_csv(save_path)
+            messagebox.showinfo("成功", f"结果已自动保存到：\n{save_path}")
+        except Exception as e:
+            messagebox.showerror("导出失败", str(e))
 
 if __name__ == "__main__":
     app = TrafficSystemApp()
