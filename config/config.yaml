@@ -1,7 +1,8 @@
 # 车辆检测参数（初始预设值，后续通过消融实验标定最优值）
 detect:
   model_path: "yolov8n.pt"       # YOLOv8预训练模型路径，默认nano轻量化版本
-  conf_thresh: 0.25              # 置信度阈值：低于该值的检测框直接过滤
+  conf_thresh: 0.25              # 主置信度阈值：有效目标判定线，低于该值的检测框直接过滤，不生成新轨迹
+  conf_low_thresh: 0.15          # 跟踪匹配低阈值：遮挡召回用，推理实际使用该阈值
   iou_thresh: 0.45               # 非极大抑制阈值：去除重叠冗余框
   # 检测类别限定（COCO官方类别ID：2=轿车 5=公交车 7=货车），严格聚焦核心机动车
   vehicle_classes: [2, 5, 7]
@@ -18,7 +19,6 @@ track:
   max_cosine_distance: 0.3      # 外观特征余弦距离阈值，越小外观匹配越严格
   nn_budget: 100                # 特征库样本容量上限，平衡精度与内存开销
   embedder: "mobilenet"         # 外观特征提取器，mobilenet为轻量化选型
-
 
 # 车流计数参数（初始预设值，后续通过测试集调优）
 counter:
